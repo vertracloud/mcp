@@ -12,6 +12,8 @@ const BUILD_ERROR_HINT =
 	"What to do by `last_build_error`: INSTALL_OUT_OF_MEMORY, raise the app memory; BUILD_FAILED or INSTALL_FAILED, read `get_logs` and fix the project; BUILD_TIMEOUT or INSTALL_TIMEOUT, make the build or install shorter; BUILD_INTERRUPTED, try again; INSTALL_SHIELD_BLOCKED, the network protection blocked traffic during the build; IMAGE_VOLUME_REFUSED or IMAGE_LABEL_REFUSED, adjust the Dockerfile of the app's Docker image and publish a new version; IMAGE_PULL_FAILED, try again or publish a new version of the image.";
 const id = z.string().min(1).describe("Application ID");
 const workspace_id = z.string().optional().describe("ID of the workspace that owns the resource, if any");
+const MOVE_APP =
+	"A region move is the change of the application's region (e.g. `ny` to `sp`), asked for in the dashboard; it cannot be started, previewed or canceled with an API key or from here, only read. `status`: queued and running are in progress; ready, rolled_back, failed and canceled are final. While `running`, `phase` says the step (stopping, copying, preparing, restoring, switching, starting, cleaning or rolling_back) and `progress` has `percent` (0-99) plus `done_bytes`, `total_bytes` and `eta_seconds` when known. `rolled_back` means the move failed and the application is back in its original region; `failed` means it could not finish nor go back on its own. On both, `reason` is the error code (MOVE_FAILED, MOVE_TARGET_UNAVAILABLE, MOVE_START_FAILED, MOVE_TIMEOUT, MOVE_STOPPED_AT_TARGET, SNAPSHOT_TOO_LARGE, SNAPSHOT_EXCEEDS_STORAGE or SNAPSHOT_CORRUPTED): tell the user the move did not complete and why. When `ready`, `downtime_seconds` is how long the application was out of service and `result` has what changed (`address` when the address changed). `origin` is `user` or `platform`.";
 
 export const appsTools: ToolDefinition[] = [
 	{
@@ -35,7 +37,7 @@ export const appsTools: ToolDefinition[] = [
 	},
 	{
 		name: "get_app_status",
-		description: "Live status (CPU, RAM, uptime) of an application; without `id`, of all of them. `restore_job_id` is set (otherwise `null`) while a restore of the application is queued or running: tell the user it is restoring and follow the job with `get_snapshot_job` (scope `applications`, `resource_id` = the app's id).",
+		description: "Live status (CPU, RAM, uptime) of an application; without `id`, of all of them. `restore_job_id` is set (otherwise `null`) while a restore of the application is queued or running: tell the user it is restoring and follow the job with `get_snapshot_job` (scope `applications`, `resource_id` = the app's id). `move_job_id` is set (otherwise `null`) while a region move of the application is queued or running: tell the user it is being moved and follow it with `get_app_move` (`move_id` = `move_job_id`).",
 		group: "apps",
 		route: ["GET", "/v1/apps/:id/status"],
 		annotations: R,
@@ -331,5 +333,29 @@ export const appsTools: ToolDefinition[] = [
 		inputSchema: { id, workspace_id },
 		handler: (args, client) =>
 			client.delete(`/v1/apps/${enc(args.id)}`, { workspace_id: str(args.workspace_id) }).then((r) => respond(r)),
+	},
+	{
+		name: "list_app_moves",
+		description:
+			"Lists the most recent region moves of an application, newest first (`limit` 1 to 20, default 5). " + MOVE_APP,
+		group: "apps",
+		route: ["GET", "/v1/apps/:id/moves"],
+		annotations: R,
+		inputSchema: { id, limit: z.number().int().min(1).max(20).optional().describe("How many moves (default 5, max 20)"), workspace_id },
+		handler: (args, client) =>
+			client
+				.get(`/v1/apps/${enc(args.id)}/moves`, { limit: args.limit === undefined ? undefined : Number(args.limit), workspace_id: str(args.workspace_id) })
+				.then((r) => respond(r)),
+	},
+	{
+		name: "get_app_move",
+		description:
+			"Reads one region move of an application in full (`move_id` comes from `list_app_moves`, or from `move_job_id` in `get_app_status` while a move is in progress). " + MOVE_APP + " An unknown `move_id`, or one of another application, is 404 MOVE_NOT_FOUND. Repeat the call every few seconds to follow a running move.",
+		group: "apps",
+		route: ["GET", "/v1/apps/:id/moves/:move_id"],
+		annotations: R,
+		inputSchema: { id, move_id: z.string().min(1).describe("The move to read"), workspace_id },
+		handler: (args, client) =>
+			client.get(`/v1/apps/${enc(args.id)}/moves/${enc(args.move_id)}`, { workspace_id: str(args.workspace_id) }).then((r) => respond(r)),
 	},
 ];

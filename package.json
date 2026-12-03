@@ -52,7 +52,7 @@
   "packageManager": "pnpm@10.34.9",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.20.0",
-    "@vertracloud/api-types": "0.7.12",
+    "@vertracloud/api-types": "0.8.2",
     "adm-zip": "^0.5.16",
     "zod": "^3.25.0"
   },

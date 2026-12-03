@@ -6,6 +6,8 @@ import { enc, pick, str } from "./util.js";
 
 const id = z.string().min(1).describe("Database ID");
 const workspace_id = z.string().optional();
+const MOVE_DATABASE =
+	"A region move is the change of the database's region (e.g. `ny` to `sp`), asked for in the dashboard; it cannot be started, previewed or canceled with an API key or from here, only read. `status`: queued and running are in progress; ready, rolled_back, failed and canceled are final. While `running`, `phase` says the step (stopping, copying, preparing, restoring, switching, starting, cleaning or rolling_back) and `progress` has `percent` (0-99) plus `done_bytes`, `total_bytes` and `eta_seconds` when known. `rolled_back` means the move failed and the database is back in its original region; `failed` means it could not finish nor go back on its own. On both, `reason` is the error code (MOVE_FAILED, MOVE_TARGET_UNAVAILABLE, MOVE_START_FAILED, MOVE_TIMEOUT, MOVE_STOPPED_AT_TARGET, SNAPSHOT_TOO_LARGE, SNAPSHOT_EXCEEDS_STORAGE or SNAPSHOT_CORRUPTED): tell the user the move did not complete and why. When `ready`, `downtime_seconds` is how long the database was out of service and `result` has what changed (`host`/`port` when they changed, `client_variables_with_old_host` listing the user's own app variables that still hold the old host or port, and `apps_to_restart` for stacks). `origin` is `user` or `platform`.";
 
 const ENGINES = { postgresql: DatabaseType.POSTGRESQL, mongodb: DatabaseType.MONGODB, redis: DatabaseType.REDIS, mysql: DatabaseType.MYSQL } as const;
 type EngineName = keyof typeof ENGINES;
@@ -73,7 +75,7 @@ export const databasesTools: ToolDefinition[] = [
 	},
 	{
 		name: "get_database_status",
-		description: "Live status (CPU, RAM, disk, uptime) of a database; without `id`, of all of them. `restore_job_id` is set (otherwise `null`) while a restore of the database is queued or running: tell the user it is restoring and follow the job with `get_snapshot_job` (scope `databases`, `resource_id` = the database's id).",
+		description: "Live status (CPU, RAM, disk, uptime) of a database; without `id`, of all of them. `restore_job_id` is set (otherwise `null`) while a restore of the database is queued or running: tell the user it is restoring and follow the job with `get_snapshot_job` (scope `databases`, `resource_id` = the database's id). `move_job_id` is set (otherwise `null`) while a region move of the database is queued or running: tell the user it is being moved and follow it with `get_database_move` (`move_id` = `move_job_id`).",
 		group: "databases",
 		route: ["GET", "/v1/databases/:id/status"],
 		annotations: R,
@@ -273,5 +275,29 @@ export const databasesTools: ToolDefinition[] = [
 			client
 				.post(`/v1/databases/${enc(args.id)}/credentials/certificate/reset`, undefined, { workspace_id: str(args.workspace_id) })
 				.then((r) => respond(r)),
+	},
+	{
+		name: "list_database_moves",
+		description:
+			"Lists the most recent region moves of a database, newest first (`limit` 1 to 20, default 5). " + MOVE_DATABASE,
+		group: "databases",
+		route: ["GET", "/v1/databases/:id/moves"],
+		annotations: R,
+		inputSchema: { id, limit: z.number().int().min(1).max(20).optional().describe("How many moves (default 5, max 20)"), workspace_id },
+		handler: (args, client) =>
+			client
+				.get(`/v1/databases/${enc(args.id)}/moves`, { limit: args.limit === undefined ? undefined : Number(args.limit), workspace_id: str(args.workspace_id) })
+				.then((r) => respond(r)),
+	},
+	{
+		name: "get_database_move",
+		description:
+			"Reads one region move of a database in full (`move_id` comes from `list_database_moves`, or from `move_job_id` in `get_database_status` while a move is in progress). " + MOVE_DATABASE + " An unknown `move_id`, or one of another database, is 404 MOVE_NOT_FOUND. Repeat the call every few seconds to follow a running move.",
+		group: "databases",
+		route: ["GET", "/v1/databases/:id/moves/:move_id"],
+		annotations: R,
+		inputSchema: { id, move_id: z.string().min(1).describe("The move to read"), workspace_id },
+		handler: (args, client) =>
+			client.get(`/v1/databases/${enc(args.id)}/moves/${enc(args.move_id)}`, { workspace_id: str(args.workspace_id) }).then((r) => respond(r)),
 	},
 ];
