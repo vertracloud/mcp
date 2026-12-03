@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.9](https://github.com/vertracloud/mcp/compare/v0.3.8...v0.3.9) (2026-12-03)
+
+
+### Features
+
+* **tools:** add read-only region move tools and move_job_id in status ([504fd2d](https://github.com/vertracloud/mcp/commit/504fd2d3ac165dab1c7f7e5a1389e066e1dc5a94))
+
 ## [0.3.8](https://github.com/vertracloud/mcp/compare/v0.3.7...v0.3.8) (2026-11-24)
 
 
